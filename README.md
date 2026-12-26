@@ -17,9 +17,12 @@ flowchart LR
 ## セキュリティ設計
 
 - **LINE 署名検証 (`x-line-signature`)**: HMAC-SHA256 + 定数時間比較（`hmac.compare_digest`）でなりすまし Webhook を遮断
-- **送信元 Allowlist (`ALLOWED_SOURCE_IDS`)**: 許可した LINE `userId` / `groupId` / `roomId` 以外のイベントは Firestore に保存せず破棄（第三者の友だち追加経由のプロンプトインジェクション対策）
-- **最小権限**: Cloud Run 側に専用の Bearer トークン認証（`RELAY_API_TOKEN`）を持たせることで、Muse 側に GCP の IAM 権限やサービスアカウント鍵を渡さずに運用可能
+- **送信元 Allowlist (`ALLOWED_SOURCE_IDS` / Fail-Closed)**: 許可した LINE `userId` / `groupId` / `roomId` 以外のイベントは Firestore に保存せず破棄（`ALLOWED_SOURCE_IDS` 未設定・空の場合も全破棄して安全側に倒す設計。第三者の友だち追加経由のプロンプトインジェクション対策）
+- **最小権限 & 仕様非公開**: Cloud Run 側に専用の Bearer トークン認証（`RELAY_API_TOKEN`）を持たせることで、Muse 側に GCP の IAM 権限やサービスアカウント鍵を渡さずに運用可能。公開 URL 上の `/docs`・`/openapi.json` も無効化済み
 - **自動削除 (TTL 24h)**: 処理済みイベントは即削除、未処理イベントも Firestore TTL ポリシー（`expireAt`）で 24 時間後に自動削除
+
+> **グループトークで利用する際の注意**
+> `groupId` を `ALLOWED_SOURCE_IDS` に追加すると、**そのグループに参加しているメンバー全員の発言**が Muse 側（接続済みのコネクタ権限）で処理されます。必ず家族など信頼できるクローズドなグループに限定してください。
 
 ## エンドポイント
 
@@ -72,7 +75,8 @@ echo "RELAY_API_TOKEN=${RELAY_API_TOKEN}"
 # LINE Developers の「チャネル基本設定」にあるチャネルシークレット
 export LINE_CHANNEL_SECRET="your-line-channel-secret"
 
-# 許可する送信元 ID（カンマ区切り。最初は空でデプロイし、初回テスト後に userId を設定しても可）
+# 許可する送信元 ID（カンマ区切り・必須。未設定の場合は安全のため全イベントを破棄します）
+# 自分の userId は LINE Developers コンソール「チャネル基本設定」→「あなたのユーザーID」で確認できます
 export ALLOWED_SOURCE_IDS="Uxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
 
 gcloud run deploy muse-line-relay \
@@ -83,17 +87,20 @@ gcloud run deploy muse-line-relay \
   --min-instances 0 \
   --max-instances 2 \
   --memory 256Mi \
-  --set-env-vars "LINE_CHANNEL_SECRET=${LINE_CHANNEL_SECRET},RELAY_API_TOKEN=${RELAY_API_TOKEN},ALLOWED_SOURCE_IDS=${ALLOWED_SOURCE_IDS}"
+  --set-env-vars "^:^LINE_CHANNEL_SECRET=${LINE_CHANNEL_SECRET}:RELAY_API_TOKEN=${RELAY_API_TOKEN}:ALLOWED_SOURCE_IDS=${ALLOWED_SOURCE_IDS}"
 ```
+
+> ※個人用の最小構成・無料枠優先のため環境変数（`--set-env-vars`）で渡していますが、より厳格に管理したい場合は Secret Manager（`--set-secrets`）の利用を推奨します。
 
 デプロイ後に出力される Service URL（例: `https://muse-line-relay-xxxxxxxxxx-an.a.run.app`）を確認し、LINE Developers コンソールの **Webhook URL** に `<Service URL>/webhook` を登録して「Webhookの利用」をオン →「検証」が成功すれば完了です。
 
 > **あとから送信元 ID（家族グループ等）を追加するとき**
+> グループに招待してテストメッセージを1通送ると、署名検証通過後に Cloud Run のログへ破棄された `groupId`（`C...`）が出力されます。ID を確認したら、`^:^`（区切り文字エスケープ）付きでカンマ区切りリストを更新します。
 > ```bash
 > gcloud run services update muse-line-relay \
 >   --project "$PROJECT_ID" \
 >   --region asia-northeast1 \
->   --update-env-vars "ALLOWED_SOURCE_IDS=Uxxxx,Cyyyy"
+>   --update-env-vars "^:^ALLOWED_SOURCE_IDS=Uxxxx,Cyyyy"
 > ```
 
 ## Muse 側の設定プロンプト例
@@ -124,6 +131,11 @@ source .venv/bin/activate
 pip install -r requirements.txt -r requirements-dev.txt
 pytest -v
 ```
+
+## 免責・利用スコープについて
+
+- 本リポジトリは、自分自身や家族グループなど **明示的に許可したクローズドな送信元（`ALLOWED_SOURCE_IDS`）での個人利用** を想定した非公式の最小サンプルです。不特定多数向けの公開 Bot として運用する場合は、LINE ユーザーデータポリシー・プライバシーポリシーの掲示・外部 AI へのデータ送信に関する規約確認などを別途行ってください。
+- 本リポジトリは個人による非公式プロジェクトであり、Meta・LINEヤフー・Google 各社とは無関係です。
 
 ## License
 

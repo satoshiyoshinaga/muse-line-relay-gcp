@@ -27,7 +27,7 @@ jobs:
 
       - name: Scan for accidental secrets or local paths
         run: |
-          if git grep -nE '(/Users/|/home/|AIzaSy|sk-[A-Za-z0-9]{20,}|gho_|ghp_)' -- ':!.github/workflows/ci.yml'; then
-            echo "Potential secret or local path detected!"
+          if git grep -nE '(/Users/|/home/|AIzaSy|sk-[A-Za-z0-9]{20,}|gho_|ghp_|[UCR][0-9a-f]{32}|muse-line-relay-[0-9]+)' -- ':!.github/workflows/ci.yml'; then
+            echo "Potential secret, personal ID, or local path detected!"
             exit 1
           fi
