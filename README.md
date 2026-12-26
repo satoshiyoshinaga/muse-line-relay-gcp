@@ -108,9 +108,13 @@ LINE公式アカウントからのメッセージをリレーサーバー（Clou
 - 未処理イベント取得: `GET <Service URL>/events`
 - 処理済みイベント削除: `DELETE <Service URL>/events/{id}`（一括削除: `POST <Service URL>/events/ack`）
 - 約1分間隔でポーリングし、新着テキストメッセージがあれば LINE Reply API（`replyToken` 使用・無料枠消費なし）で返信する。期限切れ時のみ Push API にフォールバックする。
+- 画像メッセージ（`event.message.type == "image"`）を受け取った場合は、`GET https://api-data.line.me/v2/bot/message/{messageId}/content` で画像を取得して処理する。
 - 処理済みイベント（スタンプ等含む）は必ず削除する。
 - 店名・病院名・人名などの固有名詞は言い換えせず原文のまま扱うこと。
 ```
+
+> **画像・ファイルも読み取りたい場合の注意**
+> LINE Messaging API はメッセージ送信（`api.line.me`）とコンテンツ取得（`api-data.line.me`）でホストが分かれています。画像や添付ファイルも Muse に読ませたい場合は、Muse のコネクタ／Vault の許可ホストに **`api.line.me` と `api-data.line.me` の両方** を含めて長期チャネルアクセストークンを登録してください（リレー側の変更は不要です）。
 
 ## ローカルテスト
 
