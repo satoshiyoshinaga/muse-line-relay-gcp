@@ -1,0 +1,17 @@
+# macOS / Editor
+.DS_Store
+._*
+
+# Secrets & Environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python / Virtualenvs / Tests
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
