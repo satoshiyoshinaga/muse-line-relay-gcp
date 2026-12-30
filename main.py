@@ -16,7 +16,9 @@ from fastapi.responses import PlainTextResponse
 from google.cloud import firestore
 from pydantic import BaseModel, Field, field_validator
 
+logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("muse-line-relay")
+logger.setLevel(logging.INFO)
 
 # Disable public Swagger/OpenAPI endpoints on unauthenticated Cloud Run
 app = FastAPI(
