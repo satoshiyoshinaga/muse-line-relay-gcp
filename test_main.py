@@ -2,6 +2,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -143,7 +144,9 @@ def test_webhook_accepts_empty_verification_event(client):
 
 
 @pytest.mark.parametrize("empty_value", ["", "   ,  "])
-def test_webhook_fails_closed_when_allowed_source_ids_empty(client, monkeypatch, empty_value):
+def test_webhook_fails_closed_when_allowed_source_ids_empty(
+    client, monkeypatch, caplog, empty_value
+):
     c, fake_db = client
     monkeypatch.setenv("ALLOWED_SOURCE_IDS", empty_value)
     payload = {
@@ -158,10 +161,16 @@ def test_webhook_fails_closed_when_allowed_source_ids_empty(client, monkeypatch,
     }
     body = json.dumps(payload).encode("utf-8")
     sig = make_signature(body)
-    res = c.post("/webhook", content=body, headers={"x-line-signature": sig})
+    with caplog.at_level(logging.INFO, logger="muse-line-relay"):
+        res = c.post("/webhook", content=body, headers={"x-line-signature": sig})
     assert res.status_code == 200
     assert len(fake_db.store) == 0
     assert fake_db.collection_calls == 0
+    assert any(
+        r.levelno == logging.WARNING and "ALLOWED_SOURCE_IDS is empty" in r.getMessage()
+        for r in caplog.records
+    )
+    assert "should be dropped" not in caplog.text
 
 
 def test_webhook_stores_and_muse_polls_and_deletes(client):
@@ -310,7 +319,7 @@ def test_expired_events_are_skipped(client):
     assert res.json()["count"] == 0
 
 
-def test_webhook_filters_by_allowed_source_ids(client, monkeypatch):
+def test_webhook_filters_by_allowed_source_ids(client, monkeypatch, caplog):
     c, fake_db = client
     monkeypatch.setenv("ALLOWED_SOURCE_IDS", "Uallowed, CallowedGroup , RallowedRoom")
     payload = {
@@ -349,10 +358,31 @@ def test_webhook_filters_by_allowed_source_ids(client, monkeypatch):
     }
     body = json.dumps(payload).encode("utf-8")
     sig = make_signature(body)
-    res = c.post("/webhook", content=body, headers={"x-line-signature": sig})
+    with caplog.at_level(logging.INFO, logger="muse-line-relay"):
+        res = c.post("/webhook", content=body, headers={"x-line-signature": sig})
     assert res.status_code == 200
     assert set(fake_db.store.keys()) == {
         "ev-allowed-user",
         "ev-allowed-group",
         "ev-allowed-room",
     }
+
+    # Dropped unallowed sources emit WARNING with source_type/source_id for audit & groupId discovery
+    warning_messages = [
+        r.getMessage() for r in caplog.records if r.levelno == logging.WARNING
+    ]
+    assert any("source_type=user, source_id=Ustranger" in m for m in warning_messages)
+    assert any("source_type=group, source_id=CotherGroup" in m for m in warning_messages)
+
+    # Allowed sources and message bodies must never be logged in production
+    for secret_text in (
+        "source_id=Uallowed",
+        "source_id=CallowedGroup",
+        "source_id=RallowedRoom",
+        "ignore me",
+        "unallowed group even if user is allowed",
+        "hello",
+        "group msg",
+        "room msg",
+    ):
+        assert secret_text not in caplog.text

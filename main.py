@@ -16,9 +16,8 @@ from fastapi.responses import PlainTextResponse
 from google.cloud import firestore
 from pydantic import BaseModel, Field, field_validator
 
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(level=logging.WARNING)
 logger = logging.getLogger("muse-line-relay")
-logger.setLevel(logging.INFO)
 
 # Disable public Swagger/OpenAPI endpoints on unauthenticated Cloud Run
 app = FastAPI(
@@ -94,7 +93,7 @@ def is_allowed_source(ev: dict[str, Any], allowed_ids: set[str]) -> bool:
         )
         return False
     if not source_id or source_id not in allowed_ids:
-        logger.info(
+        logger.warning(
             "Dropping event from unallowed source (source_type=%s, source_id=%s)",
             source_type,
             source_id,
